@@ -20,13 +20,13 @@ import pt.fullsix.btcwhale.insights.AnalyzerInput
 // degrades the report, never kills it.
 object Collect {
 
-    suspend fun collectSnapshot(config: Config): Snapshot = supervisorScope {
+    suspend fun collectSnapshot(ctx: android.content.Context, config: Config): Snapshot = supervisorScope {
         val tickerD = async { runCatching { BinanceSpot.getTicker() } }
         val whalesD = async { runCatching { WhalesRepo.collectWhaleTxs(config) } }
         val orderBookD = async { runCatching { BinanceSpot.getDepthWalls(rangePct = config.wallRangePct) } }
         val largeTradesD = async { runCatching { BinanceSpot.getLargeTrades(config.largeTradeUsd) } }
         val derivativesD = async { runCatching { BinanceFutures.getDerivatives() } }
-        val etfD = async { runCatching { Farside.getEtfFlows() } }
+        val etfD = async { runCatching { Farside.getEtfFlows(ctx) } }
         val whaleAlertD = async { runCatching { WhaleAlertSource.getWhaleAlertFeed(config.whaleAlertKey) } }
         val fxD = async { runCatching { FxSource.getUsdToEur() } }
         val stablecoinsD = async { runCatching { StablecoinsSource.getStablecoinSupply() } }
@@ -43,6 +43,7 @@ object Collect {
                 },
                 onFailure = { e ->
                     sources[key] = "error: ${e.message ?: e.toString()}"
+                    android.util.Log.w("WhaleCollect", "source $key failed", e)
                     null
                 },
             )

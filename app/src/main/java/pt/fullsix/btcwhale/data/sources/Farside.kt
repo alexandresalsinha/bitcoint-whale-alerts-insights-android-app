@@ -1,13 +1,16 @@
 package pt.fullsix.btcwhale.data.sources
 
+import android.content.Context
 import pt.fullsix.btcwhale.core.Http
+import pt.fullsix.btcwhale.core.WebFetcher
 import pt.fullsix.btcwhale.data.EtfDay
 import pt.fullsix.btcwhale.data.EtfFlows
 
 // Port of src/sources/farside.js
 // Daily Bitcoin spot-ETF net flows (PDF: "ETF Flow Trackers ... Farside Investors").
-// Farside sits behind Cloudflare; a browser User-Agent usually gets through.
-// If Cloudflare still blocks the request, the source degrades gracefully.
+// Farside sits behind Cloudflare, which rejects the plain HTTP stack's TLS
+// fingerprint (403) — like the Node app falls back to curl, this falls back to
+// a hidden WebView (real Chrome network stack).
 object Farside {
     private const val URL = "https://farside.co.uk/btc/"
 
@@ -26,8 +29,18 @@ object Farside {
         return if (neg) -n else n
     }
 
-    suspend fun getEtfFlows(): EtfFlows {
-        val html = Http.fetchText(URL, headers = mapOf("Accept" to "text/html"))
+    private suspend fun getHtml(ctx: Context): String {
+        try {
+            val html = Http.fetchText(URL, headers = mapOf("Accept" to "text/html"), retries = 0)
+            if (html.contains("<table")) return html
+            throw Exception("blocked")
+        } catch (_: Exception) {
+            return WebFetcher.fetchHtml(ctx, URL)
+        }
+    }
+
+    suspend fun getEtfFlows(ctx: Context): EtfFlows {
+        val html = getHtml(ctx)
         if (!html.contains("<table")) throw Exception("Farside blocked the request (Cloudflare)")
 
         val rows = Regex("<tr[^>]*>([\\s\\S]*?)</tr>").findAll(html).map { m ->

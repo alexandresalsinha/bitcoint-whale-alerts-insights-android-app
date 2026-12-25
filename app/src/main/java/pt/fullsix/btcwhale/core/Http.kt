@@ -67,6 +67,43 @@ object Http {
         throw lastErr ?: Exception("request failed: $url")
     }
 
+    /**
+     * Stream the response body through [block] without buffering it in memory —
+     * used for multi-megabyte payloads like blockchain.info raw blocks.
+     */
+    suspend fun <T> fetchReader(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMs: Int = 15_000,
+        retries: Int = 2,
+        block: (java.io.Reader) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        var lastErr: Exception? = null
+        for (attempt in 0..retries) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", UA)
+                conn.setRequestProperty("Accept", "application/json")
+                for ((k, v) in headers) conn.setRequestProperty(k, v)
+                val code = conn.responseCode
+                if (code !in 200..299) throw HttpException(code, url)
+                return@withContext conn.inputStream.bufferedReader().use { block(it) }
+            } catch (e: Exception) {
+                lastErr = e
+                val fatal = (e as? HttpException)?.fatal == true
+                if (fatal || attempt == retries) break
+                delay(800L * (attempt + 1))
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        throw lastErr ?: Exception("request failed: $url")
+    }
+
     suspend fun fetchJson(
         url: String,
         headers: Map<String, String> = emptyMap(),

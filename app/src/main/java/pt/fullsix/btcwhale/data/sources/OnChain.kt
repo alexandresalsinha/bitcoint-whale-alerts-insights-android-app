@@ -48,8 +48,64 @@ object Blockchair {
 // Fallback whale discovery when Blockchair is unavailable: walk the last N
 // blocks via blockchain.info's raw-block API (keyless, one request per block)
 // and keep transactions whose total output clears the threshold.
+// Raw blocks are multi-megabyte payloads, so they are parsed with a streaming
+// JsonReader instead of materializing the whole JSON tree in memory.
 object BlockchainInfo {
     private const val BASE = "https://blockchain.info"
+
+    private class ParsedBlock {
+        var time: Long = 0
+        var prevBlock: String? = null
+        val big = mutableListOf<Triple<String, Long, Long>>() // hash, txTime (s, 0 = unknown), sats
+    }
+
+    private fun parseRawBlock(reader: java.io.Reader, minSats: Long): ParsedBlock {
+        val out = ParsedBlock()
+        val jr = android.util.JsonReader(reader)
+        jr.beginObject()
+        while (jr.hasNext()) {
+            when (jr.nextName()) {
+                "time" -> out.time = jr.nextLong()
+                "prev_block" -> out.prevBlock = jr.nextString()
+                "tx" -> {
+                    jr.beginArray()
+                    while (jr.hasNext()) {
+                        var hash: String? = null
+                        var txTime = 0L
+                        var sats = 0L
+                        jr.beginObject()
+                        while (jr.hasNext()) {
+                            when (jr.nextName()) {
+                                "hash" -> hash = jr.nextString()
+                                "time" -> txTime = jr.nextLong()
+                                "out" -> {
+                                    jr.beginArray()
+                                    while (jr.hasNext()) {
+                                        jr.beginObject()
+                                        while (jr.hasNext()) {
+                                            when (jr.nextName()) {
+                                                "value" -> sats += jr.nextLong()
+                                                else -> jr.skipValue()
+                                            }
+                                        }
+                                        jr.endObject()
+                                    }
+                                    jr.endArray()
+                                }
+                                else -> jr.skipValue()
+                            }
+                        }
+                        jr.endObject()
+                        if (sats >= minSats && hash != null) out.big.add(Triple(hash, txTime, sats))
+                    }
+                    jr.endArray()
+                }
+                else -> jr.skipValue()
+            }
+        }
+        jr.endObject()
+        return out
+    }
 
     suspend fun scanRecentBlocks(minBtc: Double, blocks: Int = 6): BlockScan {
         val minSats = Math.round(minBtc * 1e8)
@@ -60,22 +116,15 @@ object BlockchainInfo {
 
         var i = 0
         while (i < blocks && !hash.isNullOrBlank()) {
-            val block = Http.fetchJson("$BASE/rawblock/$hash", timeoutMs = 45_000, retries = 1)
-            oldestBlockTime = block.getLong("time")
-            val txs = block.optJSONArray("tx")
-            if (txs != null) {
-                for (j in 0 until txs.length()) {
-                    val tx = txs.getJSONObject(j)
-                    val outs = tx.optJSONArray("out")
-                    var sats = 0L
-                    if (outs != null) for (k in 0 until outs.length()) sats += outs.getJSONObject(k).optLong("value", 0)
-                    if (sats >= minSats) {
-                        val time = if (tx.has("time")) tx.getLong("time") else block.getLong("time")
-                        found.add(DiscoveredTx(tx.getString("hash"), time * 1000, sats / 1e8))
-                    }
-                }
+            val block = Http.fetchReader("$BASE/rawblock/$hash", timeoutMs = 60_000, retries = 1) { r ->
+                parseRawBlock(r, minSats)
             }
-            hash = block.optString("prev_block", "")
+            oldestBlockTime = block.time
+            for ((txHash, txTime, sats) in block.big) {
+                val time = if (txTime > 0) txTime else block.time
+                found.add(DiscoveredTx(txHash, time * 1000, sats / 1e8))
+            }
+            hash = block.prevBlock
             i++
         }
 
