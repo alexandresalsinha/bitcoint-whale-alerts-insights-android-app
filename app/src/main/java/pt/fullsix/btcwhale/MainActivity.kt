@@ -43,6 +43,19 @@ private fun App(vm: MainViewModel = viewModel()) {
     val w = LocalWhale.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
+    // Watch notifications are on by default — ask for the permission up front.
+    val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) {}
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            permLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     Surface(Modifier.fillMaxSize().background(w.page).safeDrawingPadding(), color = w.page) {
         if (showSettings) {
             SettingsScreen(

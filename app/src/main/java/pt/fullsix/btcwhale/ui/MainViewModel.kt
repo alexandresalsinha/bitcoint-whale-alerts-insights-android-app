@@ -72,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refreshOnce(cfg: Config) {
         _state.update { it.copy(loading = true) }
         try {
-            val snap = Collect.collectSnapshot(getApplication(), cfg)
+            val snap = Collect.collectSnapshot(getApplication(), cfg, _state.value.snapshot?.ai)
             snap.telegram?.let { mergeFeed(it.messages) }
             _state.update { it.copy(snapshot = snap, loading = false, error = null) }
         } catch (e: Exception) {

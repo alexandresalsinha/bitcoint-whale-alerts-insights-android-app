@@ -20,7 +20,11 @@ import pt.fullsix.btcwhale.insights.AnalyzerInput
 // degrades the report, never kills it.
 object Collect {
 
-    suspend fun collectSnapshot(ctx: android.content.Context, config: Config): Snapshot = supervisorScope {
+    suspend fun collectSnapshot(
+        ctx: android.content.Context,
+        config: Config,
+        previousAi: pt.fullsix.btcwhale.data.AiInsights? = null,
+    ): Snapshot = supervisorScope {
         val tickerD = async { runCatching { BinanceSpot.getTicker() } }
         val whalesD = async { runCatching { WhalesRepo.collectWhaleTxs(config) } }
         val orderBookD = async { runCatching { BinanceSpot.getDepthWalls(rangePct = config.wallRangePct) } }
@@ -92,15 +96,24 @@ object Collect {
             insights = insights,
         )
 
-        // Second opinion from Gemini (non-fatal; skipped without a key)
+        // Second opinion from Gemini (non-fatal; skipped without a key).
+        // API credits are finite: reuse the previous insight until it is
+        // aiRefreshMin old, and keep showing the stale one if a refresh fails.
         if (config.geminiKey.isNotBlank()) {
-            try {
-                val ai = Ai.getAiInsights(snapshot, config)
-                sources["gemini"] = "ok"
-                snapshot = snapshot.copy(ai = ai, sources = sources.toMap())
-            } catch (e: Exception) {
-                sources["gemini"] = "error: ${e.message}"
-                snapshot = snapshot.copy(sources = sources.toMap())
+            val ageMs = previousAi?.let { System.currentTimeMillis() - it.generatedAt }
+            if (ageMs != null && ageMs < config.aiRefreshMin * 60_000L) {
+                sources["gemini"] = "ok (cached)"
+                snapshot = snapshot.copy(ai = previousAi, sources = sources.toMap())
+            } else {
+                try {
+                    val ai = Ai.getAiInsights(snapshot, config)
+                    sources["gemini"] = "ok"
+                    snapshot = snapshot.copy(ai = ai, sources = sources.toMap())
+                } catch (e: Exception) {
+                    android.util.Log.w("WhaleCollect", "source gemini failed", e)
+                    sources["gemini"] = "error: ${e.message}"
+                    snapshot = snapshot.copy(ai = previousAi, sources = sources.toMap())
+                }
             }
         } else {
             sources["gemini"] = "skipped (no API key)"

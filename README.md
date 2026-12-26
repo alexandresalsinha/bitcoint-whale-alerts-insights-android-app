@@ -37,8 +37,8 @@ Everything is configurable in the in-app **Settings** screen (gear icon) — sam
 - Large trade threshold ($250k), wall scan range (±5%)
 - Refresh interval (120 s), Telegram channel (`whale_alert_io`) + poll (30 s)
 - Display currency EUR (live-converted) or USD
-- Optional **Gemini API key** → AI analysis panel; optional **Whale Alert API key** → labeled 1h feed signal
-- **Background whale watch** toggle → ~15-minute WorkManager checks with notifications for new labeled BTC transfers
+- Optional **Gemini API key** → AI analysis panel (regenerated at most every "AI refresh" minutes, default 15, to protect credits); optional **Whale Alert API key** → labeled 1h feed signal
+- **Background whale watch** (on by default) → ~15-minute WorkManager checks that notify about **significant whale movements** (labeled BTC transfers ≥ the "Notify threshold", default 500 BTC) and **important insights** (overall market-bias label shifts, computed from a full background snapshot without calling Gemini)
 
 ## Notes & limitations
 

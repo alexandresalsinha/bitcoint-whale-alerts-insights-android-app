@@ -51,9 +51,11 @@ fun SettingsScreen(
     var telegramPollSec by remember { mutableStateOf(config.telegramPollSec.toString()) }
     var geminiKey by remember { mutableStateOf(config.geminiKey) }
     var geminiModel by remember { mutableStateOf(config.geminiModel) }
+    var aiRefreshMin by remember { mutableStateOf(config.aiRefreshMin.toString()) }
     var whaleAlertKey by remember { mutableStateOf(config.whaleAlertKey) }
     var displayEur by remember { mutableStateOf(config.currency == "EUR") }
     var watchEnabled by remember { mutableStateOf(config.watchEnabled) }
+    var watchMinBtc by remember { mutableStateOf(config.watchMinBtc.toString()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -110,7 +112,10 @@ fun SettingsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Background whale watch", color = w.ink, fontSize = 14.sp)
-                Text("Notify on new large transfers (~15 min checks)", color = w.muted, fontSize = 11.sp)
+                Text(
+                    "Notify on significant transfers and market-bias shifts (~15 min checks)",
+                    color = w.muted, fontSize = 11.sp,
+                )
             }
             Switch(
                 checked = watchEnabled,
@@ -122,6 +127,7 @@ fun SettingsScreen(
                 },
             )
         }
+        numField("Notify threshold (BTC per transfer)", watchMinBtc) { watchMinBtc = it }
 
         CardTitle("Optional API keys")
         OutlinedTextField(
@@ -134,6 +140,7 @@ fun SettingsScreen(
             label = { Text("Gemini model") }, singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        numField("AI refresh (minutes between Gemini calls)", aiRefreshMin) { aiRefreshMin = it }
         OutlinedTextField(
             value = whaleAlertKey, onValueChange = { whaleAlertKey = it },
             label = { Text("Whale Alert API key") }, singleLine = true,
@@ -157,8 +164,10 @@ fun SettingsScreen(
                         telegramPollSec = telegramPollSec.toIntOrNull()?.takeIf { it > 0 } ?: d.telegramPollSec,
                         geminiKey = geminiKey.trim(),
                         geminiModel = geminiModel.ifBlank { d.geminiModel },
+                        aiRefreshMin = aiRefreshMin.toIntOrNull()?.takeIf { it > 0 } ?: d.aiRefreshMin,
                         whaleAlertKey = whaleAlertKey.trim(),
                         watchEnabled = watchEnabled,
+                        watchMinBtc = watchMinBtc.toDoubleOrNull()?.takeIf { it > 0 } ?: d.watchMinBtc,
                     )
                 )
             }) { Text("Save") }

@@ -34,12 +34,17 @@ data class Config(
     // AI insights via Google Gemini (skipped when no key)
     val geminiKey: String = "",
     val geminiModel: String = "gemini-2.5-flash",
+    // Regenerate the AI insight at most this often — every dashboard refresh
+    // would burn through API credits for near-identical data.
+    val aiRefreshMin: Int = 15,
 
     // Optional keyed sources (left empty = source skipped)
     val whaleAlertKey: String = "",
 
     // Background monitoring (the Android equivalent of --watch)
-    val watchEnabled: Boolean = false,
+    val watchEnabled: Boolean = true,
+    // Single labeled transfer (BTC) big enough to notify about
+    val watchMinBtc: Double = 500.0,
 ) {
     companion object {
         private fun prefs(ctx: Context): SharedPreferences =
@@ -72,8 +77,11 @@ data class Config(
                 // Empty pref falls back to the build-time default from local.properties.
                 geminiKey = (p.getString("gemini_key", "") ?: "").ifBlank { BuildConfig.GEMINI_API_KEY },
                 geminiModel = p.getString("gemini_model", d.geminiModel)?.ifBlank { d.geminiModel } ?: d.geminiModel,
+                aiRefreshMin = int("ai_refresh_min", d.aiRefreshMin),
                 whaleAlertKey = (p.getString("whale_alert_key", "") ?: "").ifBlank { BuildConfig.WHALE_ALERT_API_KEY },
-                watchEnabled = p.getBoolean("watch_enabled", false),
+                // v2 key: watch became on-by-default; older saves wrote "watch_enabled"
+                watchEnabled = p.getBoolean("watch_enabled_v2", true),
+                watchMinBtc = num("watch_min_btc", d.watchMinBtc),
             )
         }
 
@@ -93,8 +101,10 @@ data class Config(
                 .putString("telegram_poll_sec", c.telegramPollSec.toString())
                 .putString("gemini_key", c.geminiKey)
                 .putString("gemini_model", c.geminiModel)
+                .putString("ai_refresh_min", c.aiRefreshMin.toString())
                 .putString("whale_alert_key", c.whaleAlertKey)
-                .putBoolean("watch_enabled", c.watchEnabled)
+                .putBoolean("watch_enabled_v2", c.watchEnabled)
+                .putString("watch_min_btc", c.watchMinBtc.toString())
                 .apply()
         }
     }

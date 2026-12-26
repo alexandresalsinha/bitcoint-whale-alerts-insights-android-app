@@ -169,14 +169,24 @@ Dataset:
                 JSONObject().put("responseMimeType", "application/json").put("temperature", 0.4)
             )
 
-        val resText = Http.fetchText(
-            url,
-            headers = mapOf("Content-Type" to "application/json"),
-            timeoutMs = 60_000,
-            retries = 0,
-            method = "POST",
-            body = body.toString(),
-        )
+        val resText = try {
+            Http.fetchText(
+                url,
+                headers = mapOf("Content-Type" to "application/json"),
+                timeoutMs = 60_000,
+                retries = 0,
+                method = "POST",
+                body = body.toString(),
+            )
+        } catch (e: Http.HttpException) {
+            // Never propagate the raw message — it contains the keyed URL.
+            val hint = when (e.code) {
+                402 -> " (credits depleted — top up at aistudio.google.com)"
+                429 -> " (rate limited)"
+                else -> ""
+            }
+            throw Exception("Gemini HTTP ${e.code}$hint")
+        }
         val json = JSONObject(resText)
         var text = json.optJSONArray("candidates")
             ?.optJSONObject(0)

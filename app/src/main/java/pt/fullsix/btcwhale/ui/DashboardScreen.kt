@@ -92,7 +92,12 @@ fun DashboardScreen(
             } else {
                 val money = Money(s.fx, s.currency)
                 item { HeroCards(s, money) }
-                if (s.ai != null) item { AiCard(s, money) }
+                if (s.ai != null) {
+                    item { AiCard(s, money) }
+                } else {
+                    val geminiErr = s.sources["gemini"]?.takeIf { it.startsWith("error") }
+                    if (geminiErr != null) item { AiErrorCard(geminiErr) }
+                }
                 item { SignalsCard(s) }
                 item { LiveFeedCard(state, s) }
                 item { WhaleTxCard(s) }
@@ -116,7 +121,7 @@ private fun Header(state: MainViewModel.UiState, onOpenSettings: () -> Unit) {
                 "updated " + Instant.ofEpochMilli(it.generatedAt).atZone(ZoneId.systemDefault()).format(UPDATED_FMT)
             } ?: "loading…"
             Text(updated, color = w.muted, fontSize = 12.sp)
-            val bad = s?.sources?.filter { (_, v) -> v != "ok" && !v.startsWith("skipped") }?.keys.orEmpty()
+            val bad = s?.sources?.filter { (_, v) -> !v.startsWith("ok") && !v.startsWith("skipped") }?.keys.orEmpty()
             if (bad.isNotEmpty()) {
                 Text("⚠ degraded: ${bad.joinToString(", ")}", color = w.badText, fontSize = 12.sp)
             }
@@ -267,7 +272,7 @@ private fun AiCard(s: Snapshot, money: Money) {
             SectionTitle("✨ AI Analysis")
             Spacer(Modifier.weight(1f))
             Text(
-                "${ai.model} · confidence ${ai.confidencePct}%",
+                "${ai.model} · ${Instant.ofEpochMilli(ai.generatedAt).atZone(ZoneId.systemDefault()).format(FEED_TIME_FMT)} · confidence ${ai.confidencePct}%",
                 color = w.muted, fontSize = 11.sp,
             )
         }
@@ -305,6 +310,16 @@ private fun AiCard(s: Snapshot, money: Money) {
                 color = w.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
             )
         }
+    }
+}
+
+@Composable
+private fun AiErrorCard(err: String) {
+    val w = LocalWhale.current
+    WhaleCard {
+        SectionTitle("✨ AI Analysis")
+        Spacer(Modifier.height(6.dp))
+        Text("unavailable — ${err.removePrefix("error: ")}", color = w.badText, fontSize = 12.sp)
     }
 }
 
