@@ -125,10 +125,53 @@ private fun Header(state: MainViewModel.UiState, onOpenSettings: () -> Unit) {
             if (bad.isNotEmpty()) {
                 Text("⚠ degraded: ${bad.joinToString(", ")}", color = w.badText, fontSize = 12.sp)
             }
+            WatchStatus(state)
         }
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = w.muted)
         }
+    }
+}
+
+/** Surfaces whether the background watch is actually running on this device. */
+@Composable
+private fun WatchStatus(state: MainViewModel.UiState) {
+    if (!state.config.watchEnabled) return
+    val w = LocalWhale.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Re-read on every snapshot refresh so the line stays current.
+    val key = state.snapshot?.generatedAt
+    val lastRun = androidx.compose.runtime.remember(key) {
+        ctx.getSharedPreferences("whale_watch", android.content.Context.MODE_PRIVATE)
+            .getLong("last_run_at", 0L)
+    }
+    val runSummary = androidx.compose.runtime.remember(key) {
+        ctx.getSharedPreferences("whale_watch", android.content.Context.MODE_PRIVATE)
+            .getString("last_run_summary", null)
+    }
+    val notifBlocked = androidx.compose.runtime.remember(key) {
+        android.os.Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    val ageMin = if (lastRun == 0L) null else (System.currentTimeMillis() - lastRun) / 60_000
+    Text(
+        if (ageMin == null) "watch: no background check yet"
+        else "watch: checked ${ageMin}m ago · ${runSummary ?: ""}",
+        color = w.muted, fontSize = 11.sp,
+    )
+    if (ageMin != null && ageMin > 45) {
+        Text(
+            "⚠ background checks stalled — tap ⚙ and allow unrestricted battery use",
+            color = w.badText, fontSize = 11.sp,
+        )
+    }
+    if (notifBlocked) {
+        Text(
+            "⚠ notifications blocked — enable them for Whale Insights in system settings",
+            color = w.badText, fontSize = 11.sp,
+        )
     }
 }
 

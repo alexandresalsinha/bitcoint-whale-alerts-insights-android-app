@@ -42,6 +42,7 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val config = Config.load(ctx)
         if (!config.watchEnabled) return Result.success()
         val prefs = ctx.getSharedPreferences("whale_watch", Context.MODE_PRIVATE)
+        val summary = StringBuilder()
 
         // ── 1. Significant whale movements (Telegram Whale Alert feed) ──────
         try {
@@ -55,32 +56,46 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                     m.event.amount >= config.watchMinBtc
             }
             Log.i(TAG, "movements: ${feed.messages.size} msgs, ${significant.size} significant ≥${config.watchMinBtc} BTC (lastSeen=$lastSeen)")
+            summary.append("${significant.size} transfer(s) ≥${Fmt.fmtInt(config.watchMinBtc)} BTC")
             // First run only records the watermark — no notification backlog spam.
             if (lastSeen >= 0 && significant.isNotEmpty()) notifyMovements(ctx, significant)
         } catch (e: Exception) {
             Log.w(TAG, "movement watch failed", e)
+            summary.append("feed error")
         }
 
-        // ── 2. Important insights (overall bias shift) ───────────────────────
+        // ── 2. Important insights (bias label shift or a big score jump) ─────
         try {
             // Blank key = skip Gemini: background checks must not burn AI credits.
             val snapshot = Collect.collectSnapshot(ctx, config.copy(geminiKey = ""))
             val o = snapshot.insights.overall
             val prevLabel = prefs.getString("last_bias_label", null)
             val prevScore = prefs.getInt("last_bias_score", 0)
-            prefs.edit().putString("last_bias_label", o.label).putInt("last_bias_score", o.score).apply()
             Log.i(TAG, "insights: bias ${o.label} (${o.score}) prev=$prevLabel ($prevScore) coverage=${o.confidencePct}%")
-            if (prevLabel != null && prevLabel != o.label) {
+            summary.append(" · bias ${o.label} (${if (o.score >= 0) "+" else ""}${o.score})")
+            val shifted = prevLabel != null && (prevLabel != o.label || abs(o.score - prevScore) >= 25)
+            if (shifted) {
                 val topSignals = snapshot.insights.signals
                     .filter { it.available && it.score != 0.0 }
                     .sortedByDescending { abs(it.score * it.weight) }
                     .take(2)
-                notifyInsight(ctx, o, prevLabel, prevScore, topSignals.map { "${it.name}: ${it.direction}" })
+                notifyInsight(ctx, o, prevLabel!!, prevScore, topSignals.map { "${it.name}: ${it.direction}" })
+            }
+            // Only move the baseline when we notified (or on first run), so slow
+            // drifts accumulate toward the jump threshold instead of resetting every 15 min.
+            if (prevLabel == null || shifted) {
+                prefs.edit().putString("last_bias_label", o.label).putInt("last_bias_score", o.score).apply()
             }
         } catch (e: Exception) {
             Log.w(TAG, "insight watch failed", e)
+            summary.append(" · snapshot error")
         }
 
+        if (!canNotify(ctx)) summary.append(" · notifications blocked!")
+        prefs.edit()
+            .putLong("last_run_at", System.currentTimeMillis())
+            .putString("last_run_summary", summary.toString())
+            .apply()
         return Result.success()
     }
 

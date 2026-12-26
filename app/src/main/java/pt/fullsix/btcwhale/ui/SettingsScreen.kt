@@ -129,6 +129,28 @@ fun SettingsScreen(
         }
         numField("Notify threshold (BTC per transfer)", watchMinBtc) { watchMinBtc = it }
 
+        // Many OEMs kill periodic background work unless the app is exempted
+        // from battery optimization — without this, no notifications arrive.
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val batteryExempt = remember {
+            ctx.getSystemService(android.os.PowerManager::class.java)
+                .isIgnoringBatteryOptimizations(ctx.packageName)
+        }
+        if (!batteryExempt) {
+            Button(onClick = {
+                ctx.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:${ctx.packageName}"),
+                    )
+                )
+            }) { Text("Allow unrestricted battery use") }
+            Text(
+                "Recommended: without this, many phones silently kill the 15-minute background whale checks.",
+                color = w.muted, fontSize = 11.sp,
+            )
+        }
+
         CardTitle("Optional API keys")
         OutlinedTextField(
             value = geminiKey, onValueChange = { geminiKey = it },
